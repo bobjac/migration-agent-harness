@@ -16,6 +16,9 @@ dependencies = [
     "microsoft-copilot-sdk==2.0.5",
     "huggingface-hub",
     "truststore",
+    "azure-storage-blob>=12.31.1",
+    "opentelemetry-sdk>=1.45.3",
+    "azure-monitor-opentelemetry-exporter>=1.0.0b61",
 ]
 
 [project.scripts]

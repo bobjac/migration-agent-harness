@@ -96,6 +96,12 @@ class AzureSessionExecutor:
                 raw=response.read(MAX_RESPONSE+1)
                 if len(raw)>MAX_RESPONSE:
                     raise RemoteError('response_too_large')
+                # stopSession returns HTTP 200 with text/plain (not JSON).
+                # Successful HTTP acknowledgement does not independently prove destruction.
+                if management and path=='/.management/stopSession':
+                    if response.status not in (200,204):
+                        raise RemoteError('unexpected_stop_response',response.status)
+                    return {}
                 if management and not raw:
                     return {}
                 return json.loads(raw)
