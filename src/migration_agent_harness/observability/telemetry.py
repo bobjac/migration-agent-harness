@@ -1,9 +1,6 @@
 """Manual, content-free telemetry. Historical records are observations, not reconstructed spans."""
 from contextlib import contextmanager
 from opentelemetry.trace import Status, StatusCode
-from opentelemetry import trace
-
-trace.set_tracer_provider(provider)
 
 
 def provider(connection_string=None, credential=None):
