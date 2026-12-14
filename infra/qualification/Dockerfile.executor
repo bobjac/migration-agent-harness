@@ -1,0 +1,11 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+RUN rm -rf /opt/m2 && mkdir -p /work && chown 65534:65534 /work
+COPY m2/ /opt/m2/
+COPY offline.py /opt/executor/offline.py
+RUN chmod -R a+rX /opt/m2 /opt/executor
+USER 65534:65534
+WORKDIR /work
+EXPOSE 8080
+ENTRYPOINT ["python3","-I","-B","/opt/executor/worker.py"]

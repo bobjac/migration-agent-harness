@@ -1,0 +1,9 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+# Remove the active URI-differ cache. Existing base layers are not erased.
+RUN rm -rf /opt/m2 && mkdir -p /work && chown 65534:65534 /work
+COPY seed.py /opt/executor/seed.py
+USER 65534:65534
+WORKDIR /work
+ENTRYPOINT ["python3","-B","/opt/executor/seed.py"]
