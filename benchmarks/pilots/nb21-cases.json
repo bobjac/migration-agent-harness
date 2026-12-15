@@ -1,0 +1,50 @@
+{
+  "schema": "nb21-pilot-spec-v1",
+  "trace_repository": "amazon-science/JavaMigration",
+  "trace_revision": "35b1dce3a5698cde62916ef0312a43f9b0895de9",
+  "trace_directory": "data/strands_migration_traces/baseline-agent-sonnet-4-5-max-verify",
+  "metadata_source": "https://huggingface.co/datasets/AmazonScience/migration-bench-java-selected/commit/2531a710663631171896a00d8df036ae4509f8b6",
+  "cases": [
+    {
+      "task_id": "nb21-xml-parser",
+      "repo": "alt236/jacocoxmlparser",
+      "commit": "627bba5a0150fd7fdb8b58db6d9cc16085fd6526",
+      "license_file": "LICENSE",
+      "trace_file": "alt236__jacocoxmlparser.json",
+      "trace_blob": "597b9e1bd93295878e9c8b2812bf47fd1ba23ab8",
+      "trace_edits": 14,
+      "reference_production_files": 6,
+      "fixture_path": null,
+      "source_java": 8,
+      "target_java": 17,
+      "metadata_tests": 9,
+      "metadata_loc": 1281,
+      "role": "exploratory_comparison",
+      "objective": "Migrate the existing production Java code to run on Java 17 using the supplied immutable Maven configuration. Preserve the original tests, class artifacts and public behavior."
+    },
+    {
+      "task_id": "nb21-streams",
+      "repo": "JosePaumard/streams-utils",
+      "commit": "af387cd90f076fef0f873f9900fd9c2a86733610",
+      "license_file": "License.txt",
+      "trace_file": "JosePaumard__streams-utils.json",
+      "trace_blob": "e29e83ffcbb4aa92761f4b6534b1919db9040643",
+      "trace_edits": 12,
+      "reference_production_files": 8,
+      "fixture_path": "src/test/java/org/paumard/spliterators/util/TryAdvanceCheckingSpliterator.java",
+      "source_java": 8,
+      "target_java": 17,
+      "metadata_tests": 217,
+      "metadata_loc": 7770,
+      "role": "exploratory_comparison",
+      "objective": "Migrate the existing production Java code to run on Java 17 using the supplied immutable Maven configuration. Preserve the benchmark-owned test fixture, original test identities, class artifacts and public behavior."
+    }
+  ],
+  "calibration": {
+    "task_id": "mb-java-001",
+    "role": "historical_calibration_only",
+    "manifest": "benchmarks/smoke/mb-java-001.json",
+    "deployment_receipt": "artifacts/azure-remote/mb-java-001/deployment.json",
+    "runner": "existing Notebook 19B V2 controlled adapter; not requalified by Notebook 21"
+  }
+}

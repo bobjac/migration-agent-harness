@@ -1,0 +1,8 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+USER root
+COPY offline.py /opt/executor/offline.py
+RUN chmod a+r /opt/executor/offline.py
+USER 65534:65534
+WORKDIR /work
+ENTRYPOINT ["python3","-I","-B","/opt/executor/worker.py"]
