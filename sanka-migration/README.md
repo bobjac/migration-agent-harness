@@ -101,3 +101,7 @@ Expected: `status=failed fully_migrated=false` for both, even if process exit co
 ## Evidence and next step
 
 Preserve upstream SHA, environment patch, package versions, Docker image identity where available, tool versions, raw JSON and timestamps in local ignored artifacts. Keep references and grading data outside agent context. Public benchmark holdouts are not evidence of model-training isolation. Select/freeze two more tasks after reference checks, then implement MAF, Copilot SDK and hybrid independently. No generalized qualification pipeline.
+
+## Start the pilot
+
+After the native Docker reference succeeds, open [Notebook 16](notebooks/16_sanka_benchmark_initialization.ipynb). It uses the existing upstream checkout and generates a pinned pilot manifest only after all three references and both controls pass. No agent generation or Azure calls.

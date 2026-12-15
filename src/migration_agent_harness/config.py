@@ -14,7 +14,7 @@ from .agents.copilot import CopilotAdapter
 def find_root(start=None):
     p=Path(start or Path.cwd()).resolve()
     for parent in (p,*p.parents):
-        if (parent/'pyproject.toml').is_file() and (parent/'benchmarks/golden').is_dir():
+        if (parent/'pyproject.toml').is_file() and (parent/'src/migration_agent_harness').is_dir():
             return parent
     raise RuntimeError('Run from the migration-agent-harness repository')
 

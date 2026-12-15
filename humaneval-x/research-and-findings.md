@@ -22,7 +22,7 @@ flowchart TD
 
 ## 2. Experiment 1 — HumanEval-X function migration
 
-**Evidence:** [Comparative benchmark notebook](../notebooks/15_comparative_migration_benchmark.ipynb) (the completed fixed version was also committed as `15_comparative_migration_benchmark_fixed.ipynb`). Historical run: `comparison-v3-af9d5c82dbc3`. Challenge manifest: [hex-java-python-challenge-v1.json](../benchmarks/golden/hex-java-python-challenge-v1.json).
+**Evidence:** [Comparative benchmark notebook](notebooks/15_comparative_migration_benchmark.ipynb) (the completed fixed version was also committed as `15_comparative_migration_benchmark_fixed.ipynb`). Historical run: `comparison-v3-af9d5c82dbc3`. Challenge manifest: [hex-java-python-challenge-v1.json](benchmarks/golden/hex-java-python-challenge-v1.json).
 
 ### Design
 
@@ -85,7 +85,7 @@ The stable infrastructure from notebook 15 has been extracted into `src/migratio
 
 **Design decision:** Standardize the benchmarking infrastructure now; defer generic repository migration abstractions until actual repository experiments reveal requirements. The runner is separated from the workload-specific executor. Reporting still uses notebook-15-compatible result fields and will evolve as repository-level acceptance contracts emerge.
 
-Validation: 12 offline tests and a simulated 320-record replay passed during packaging. The project author subsequently confirmed local tests, historical replay, and live regression commands worked. Historical notebook results remain separate from the regression runs. See [FOUNDATION_SETUP.md](../FOUNDATION_SETUP.md) for operational instructions.
+Validation: 12 offline tests and a simulated 320-record replay passed during packaging. The project author subsequently confirmed local tests, historical replay, and live regression commands worked. Historical notebook results remain separate from the regression runs. See [FOUNDATION_SETUP.md](FOUNDATION_SETUP.md) for operational instructions.
 
 ## 4. AI economics
 
@@ -150,6 +150,6 @@ Measure functional acceptance, build/test outcomes, latency, token and infrastru
 - [HumanEval-X](https://huggingface.co/datasets/zai-org/humaneval-x)
 - [MigrationBench](https://github.com/amazon-science/MigrationBench)
 - [OpenTelemetry](https://opentelemetry.io/)
-- [Foundation setup and validation](../FOUNDATION_SETUP.md)
+- [Foundation setup and validation](FOUNDATION_SETUP.md)
 
 Build incrementally. Evaluate independently. Measure accepted work. Let evidence drive architecture.

@@ -131,7 +131,7 @@ def test_retry_archive(tmp_path):
 def test_full_fixture_replay_320(tmp_path):
     # Synthetic verdicts matching aggregate counts, NOT original task outcomes or measured timings.
     manifest={'tasks':[{'problem_id':str(i)} for i in range(80)]};manifest['fingerprint']=sha(canonical_json(manifest))
-    atomic_json(tmp_path/'benchmarks/golden/hex-java-python-challenge-v1.json',manifest)
+    atomic_json(tmp_path/'humaneval-x/benchmarks/golden/hex-java-python-challenge-v1.json',manifest)
     store=RunStore(tmp_path/'run',{'arms':list(ARMS),'challenge_hash':manifest['fingerprint'],'model':'synthetic fixture'})
     for arm,passes in zip(ARMS,(74,74,79,76)):
         for i in range(80):

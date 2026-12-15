@@ -37,8 +37,8 @@ class HumanEvalX:
     def __init__(self,root,*,local_only=True):
         from huggingface_hub import hf_hub_download
         self.root=Path(root)
-        self.parent=checked_manifest(self.root/'benchmarks/golden/hex-java-python-v1.json')
-        self.challenge=checked_manifest(self.root/'benchmarks/golden/hex-java-python-challenge-v1.json')
+        self.parent=checked_manifest(self.root/'humaneval-x/benchmarks/golden/hex-java-python-v1.json')
+        self.challenge=checked_manifest(self.root/'humaneval-x/benchmarks/golden/hex-java-python-challenge-v1.json')
         if self.challenge['parent_fingerprint']!=self.parent['fingerprint'] or self.challenge['revision']!=self.parent['dataset_revision'] or self.challenge['dataset_id']!=self.parent['dataset_id']:
             raise ValueError('Challenge provenance mismatch')
         self.records={r['problem_id']:r for r in self.parent['tasks']}

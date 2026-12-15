@@ -1,7 +1,7 @@
 # Reusable benchmarking foundation
 
 Extract this archive into the root of `migration-agent-harness`. It adds/replaces
-`src/migration_agent_harness/`, adds `tests/test_benchmark_foundation.py`, and adds
+`src/migration_agent_harness/`, adds `humaneval-x/tests/test_benchmark_foundation.py`, and adds
 this guide. It does not change the notebook, dataset manifests, lock file, or
 existing benchmark artifacts. The existing project console entry point is kept.
 
@@ -12,7 +12,7 @@ In PowerShell, from the repository root, using the existing combined environment
 ```powershell
 .\.venv-copilot\Scripts\Activate.ps1
 $env:PYTHONPATH = Join-Path $PWD 'src'
-python -m pytest tests/test_benchmark_foundation.py -q
+python -m pytest humaneval-x/tests/test_benchmark_foundation.py -q
 python -m migration_agent_harness --help
 ```
 
@@ -28,7 +28,7 @@ python -m migration_agent_harness replay --run artifacts/comparative-benchmark/c
 
 If your run directory name differs, use the directory containing the completed
 notebook 15 `config.json`, `full/`, and `report/`. The existing challenge manifest
-must be at `benchmarks/golden/hex-java-python-challenge-v1.json`.
+must be at `humaneval-x/benchmarks/golden/hex-java-python-challenge-v1.json`.
 
 The regenerated report is under `artifacts/foundation-replay/<old-run-name>/`.
 The old records and report are untouched. If the previous summary is available

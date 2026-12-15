@@ -25,3 +25,7 @@ workspace/
 .mypy_cache/
 .ipynb_checkpoints/
 
+
+# Local Sanka checkouts and evidence
+sanka-migration/.local/
+sanka-migration/reports/

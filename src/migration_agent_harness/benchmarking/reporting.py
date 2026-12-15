@@ -67,7 +67,7 @@ def generate_report(store,ids,phase,output,*,label=None):
 
 
 def historical_report(root,store,output):
-    manifest=checked_manifest(Path(root)/'benchmarks/golden/hex-java-python-challenge-v1.json')
+    manifest=checked_manifest(Path(root)/'humaneval-x/benchmarks/golden/hex-java-python-challenge-v1.json')
     if manifest['fingerprint']!=store.config['challenge_hash']:raise ValueError('Historical dataset mismatch')
     return generate_report(store,[r['problem_id'] for r in manifest['tasks']],'full',output)
 
