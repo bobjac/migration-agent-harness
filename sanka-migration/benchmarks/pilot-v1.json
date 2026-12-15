@@ -1,0 +1,29 @@
+{
+  "schema_version": "migration-agent-harness/sanka-pilot/v1",
+  "upstream_repository": "https://github.com/sankaHQ/bench.git",
+  "upstream_commit": "80c119fea59bc3993881e52c83ecdd9773095663",
+  "lane": "drf-fastapi",
+  "tasks": [
+    {
+      "task_id": "drf-fastapi-001",
+      "role": "development",
+      "capability": "CRUD and validation",
+      "task_digest": "sha256:847bd92152a3b949a95ae1bdf7be752b0e13c163b7ecab583003d13c5a4921a8",
+      "source_digest": "sha256:0ce59f6dc6693ac05527598a5589f5d9fc09572fca49742cbb35b6007be85a35"
+    },
+    {
+      "task_id": "drf-fastapi-002",
+      "role": "heldout",
+      "capability": "Authentication and permissions",
+      "task_digest": "sha256:5411f8e93984108e1093a4c7c7b0e77a2af7f56e66841dc83bea2a646b15d1e1",
+      "source_digest": "sha256:a3f53aebe5b3471fb9b9d1a39ffe970f0b9216730d8b112c95ad8f7f29894939"
+    },
+    {
+      "task_id": "drf-fastapi-004",
+      "role": "heldout",
+      "capability": "Transactions, signals and audit consistency",
+      "task_digest": "sha256:d7ca398cc9ac991ec1bad95199fabff2a218797422756e67e7b1008a0d790c35",
+      "source_digest": "sha256:faccc5750681a7913a78fe4e0f90f360398839c8d96c5f642585319629d5f2f4"
+    }
+  ]
+}
