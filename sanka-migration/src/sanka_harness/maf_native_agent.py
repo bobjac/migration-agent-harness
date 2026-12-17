@@ -1,6 +1,7 @@
 """Host-side MAF agent and shared sandbox lifecycle for the 22A and 22B experiments."""
 from __future__ import annotations
 
+import asyncio
 import tempfile
 import time
 from contextlib import contextmanager, nullcontext
@@ -15,19 +16,21 @@ from opentelemetry.trace import Status, StatusCode
 
 from .contracts import digest_files
 from .development import REPAIR_FEEDBACK
-from .inference_broker import MAX_TOKENS, REQUESTS, foundry_messages
+from .inference_broker import REQUESTS, foundry_messages
 from .maf_coding_tools import CodingTools
 from .runner import AdapterOutcome
 from .sandbox import DockerWorkspace
-from .telemetry import maf_observation
+from .telemetry import maf_observation, token_count
 from .workspace import create_workspace
 
 MAX_REPAIRS = 2
 TOOL_LIMIT = 128
 EFFORT = "medium"
+MAF_MAX_OUTPUT_TOKENS = 8_192
+MAF_CALL_SECONDS = 120
 VERSIONS = {"agent-framework-core": "1.26.0", "agent-framework-foundry": "1.16.2"}
 PROMPT = """Migrate the staged DRF development fixture to a native FastAPI app exported
-as target_app:app. Read the relevant source and public tests, then write a bootable
+as target_app:app. Use list_files and read_file for relevant source and public tests, then write a bootable
 first slice with write_target early. Iterate on it in small edits. Prefer focused
 file reads and test output over complete file dumps. Use small tool calls rather
 than composing the whole migration in a shell command or in chat.
@@ -98,17 +101,35 @@ class InferenceMeasurements(ChatMiddleware):
         self.calls = 0
 
     async def process(self, context: ChatContext, call_next):
-        if self.ctx.remaining_seconds <= 0:
+        timeout = min(MAF_CALL_SECONDS, self.ctx.remaining_seconds)
+        if timeout <= 0:
             raise TimeoutError("Generation deadline reached")
         if self.calls >= REQUESTS:
             raise RuntimeError("MAF inference call limit reached")
         self.calls += 1
-        with self.measure("inference", "migration.model", stage_name="execute"):
-            await call_next()
-        if isinstance(context.result, ChatResponse):
-            observation = maf_observation(context.result, observation_id=f"maf-call-{self.calls}",
-                                          stage="execute", requested_model=self.ctx.policy.model)
-            self.ctx.recorder.usage(replace(observation, scope="call", model_reported=context.result.model))
+        with self.measure("inference", "migration.model", stage_name="execute") as fields:
+            fields["call_number"] = self.calls
+            fields["timeout_seconds"] = timeout
+            async with asyncio.timeout(timeout):
+                await call_next()
+            if isinstance(context.result, ChatResponse):
+                reason = context.result.finish_reason
+                reason = getattr(reason, "value", reason)
+                if reason in ("stop", "length", "tool_calls", "content_filter"):
+                    fields["finish_reason"] = reason
+                observation = maf_observation(context.result, observation_id=f"maf-call-{self.calls}",
+                                              stage="execute", requested_model=self.ctx.policy.model)
+                usage = context.result.usage_details or {}
+                observation = replace(
+                    observation, scope="call", model_reported=context.result.model,
+                    cache_read_tokens=token_count(usage.get("cache_read_input_token_count")),
+                    cache_write_tokens=token_count(usage.get("cache_creation_input_token_count")),
+                    reasoning_tokens=token_count(usage.get("reasoning_output_token_count")),
+                )
+                self.ctx.recorder.usage(observation)
+                for key in ("input_tokens", "output_tokens", "reasoning_tokens"):
+                    if (value := getattr(observation, key)) is not None:
+                        fields[key] = value
 
 
 class CodingAgent:
@@ -129,7 +150,7 @@ class CodingAgent:
             message = "Implement the development migration in the staged repository."
         with self.measure("turn", "migration.stage", stage_name="repair" if attempt else "execute"):
             response = await self.agent.run(message, session=self.session,
-                                            options={"reasoning": {"effort": EFFORT}, "max_tokens": MAX_TOKENS})
+                                            options={"reasoning": {"effort": EFFORT}, "max_tokens": MAF_MAX_OUTPUT_TOKENS})
             if not response.text:
                 raise RuntimeError("MAF agent did not return a completion response")
 

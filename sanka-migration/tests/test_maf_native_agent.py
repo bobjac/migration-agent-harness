@@ -3,12 +3,17 @@ import json
 import os
 from dataclasses import replace
 from functools import partial
+from types import SimpleNamespace
 
+import httpx
 import pytest
-from agent_framework import BaseChatClient, ChatMiddlewareLayer, ChatResponse, Content, FunctionInvocationLayer, Message
+from agent_framework import Agent, BaseChatClient, ChatMiddlewareLayer, ChatResponse, Content, FunctionInvocationLayer, Message
+from agent_framework.exceptions import ChatClientException
+from agent_framework.foundry import FoundryChatClient
+from openai import AsyncOpenAI
 from sanka_harness.contracts import RunPolicy, digest_files
 from sanka_harness.maf_experiment import generation_diagnostics
-from sanka_harness.maf_native_agent import migrate_maf, verify_sdk
+from sanka_harness.maf_native_agent import MAF_MAX_OUTPUT_TOKENS, InferenceMeasurements, Measurements, migrate_maf, verify_sdk
 from sanka_harness.observability import Observability
 from sanka_harness.runner import prepare_run, run_generation
 from sanka_harness.sandbox import DockerWorkspace, _run, image_id
@@ -24,12 +29,66 @@ class ScriptedClient(FunctionInvocationLayer, ChatMiddlewareLayer, BaseChatClien
     async def _inner_get_response(self, *, messages, stream, options, **kwargs):
         assert not stream
         self.calls.append((messages, options))
-        return ChatResponse(messages=Message("assistant", [next(self.blocks)]),
-                            model="scripted", usage_details={"input_token_count": 5, "output_token_count": 2})
+        block = next(self.blocks)
+        return ChatResponse(messages=Message("assistant", [block]),
+                            finish_reason="tool_calls" if block.type == "function_call" else "stop",
+                            model="scripted", usage_details={"input_token_count": 5, "output_token_count": 2,
+                                                            "reasoning_output_token_count": 1})
 
 
 def test_pinned_maf_packages():
     verify_sdk()
+
+
+def test_pinned_foundry_sdk_serializes_responses_request_options():
+    async def exercise():
+        def capture(request):
+            assert request.url.path.endswith("/responses")
+            sent.append(json.loads(request.content))
+            return httpx.Response(400, json={"error": {"message": "offline probe"}})
+
+        sent = []
+        transport = httpx.MockTransport(capture)
+        for options in (None, {"reasoning": {"effort": "medium"}, "max_tokens": 48_000},
+                        {"reasoning": {"effort": "medium"}, "max_tokens": MAF_MAX_OUTPUT_TOKENS}):
+            raw = AsyncOpenAI(base_url="https://mock.invalid/openai/v1", api_key="offline",
+                              max_retries=0, http_client=httpx.AsyncClient(transport=transport))
+            project = SimpleNamespace(get_openai_client=lambda **_: raw)
+            client = FoundryChatClient(project_client=project, model="claude-opus-5-5")
+            try:
+                with pytest.raises(ChatClientException, match="offline probe"):
+                    await Agent(client=client).run("offline", options=options)
+            finally:
+                await client.close()
+        baseline, historical, current = sent
+        assert not {"reasoning", "max_output_tokens"} & baseline.keys()
+        assert historical["max_output_tokens"] == 48_000
+        assert current["max_output_tokens"] == 8_192
+        assert historical["reasoning"] == current["reasoning"] == {"effort": "medium"}
+        assert all("max_tokens" not in request for request in sent)
+
+    asyncio.run(exercise())
+
+
+def test_inference_timeout_uses_remaining_budget_and_records_call(monkeypatch):
+    async def exercise():
+        rows = []
+        ctx = SimpleNamespace(remaining_seconds=0.01, recorder=SimpleNamespace(
+            event=lambda event, **fields: rows.append((event, fields))))
+        monkeypatch.setattr("sanka_harness.maf_native_agent.MAF_CALL_SECONDS", 0.02)
+        middleware = InferenceMeasurements(ctx, Measurements(ctx, None))
+
+        async def stall():
+            await asyncio.Future()
+
+        with pytest.raises(TimeoutError):
+            await middleware.process(SimpleNamespace(result=None), stall)
+        [(event, row)] = rows
+        assert event == "maf_native.inference"
+        assert row["timeout_seconds"] == 0.01 and row["status"] == "TIMEOUT"
+        assert row["call_number"] == 1
+
+    asyncio.run(exercise())
 
 
 def test_empty_timeout_diagnostics_distinguish_export_from_evaluation(tmp_path):
@@ -39,14 +98,17 @@ def test_empty_timeout_diagnostics_distinguish_export_from_evaluation(tmp_path):
     }))
     events = [
         {"event": "maf_native.export", "status": "OK"},
-        {"event": "maf_native.inference", "seconds": 230.613},
+        {"event": "maf_native.inference", "status": "OK", "seconds": 230.613},
         {"event": "maf_native.tool", "sequence": 3, "status": "ERROR", "exit_code": 2, "command": "private"},
     ]
     (tmp_path / "events.jsonl").write_text("\n".join(map(json.dumps, events)))
+    (tmp_path / "usage.jsonl").write_text(json.dumps({"observation_id": "maf-call-1", "output_tokens": 18_932}))
     result = generation_diagnostics(tmp_path)
     assert result["sandbox"] == {"export": "OK"}
     assert result["evaluation_attempts"] == result["verification_runs"] == 0
     assert result["longest_model_call_seconds"] == 230.613
+    assert result["model_calls"][0]["output_tokens"] == 18_932
+    assert result["first_target_observed_seconds"] is None
     assert result["tool_failures"] == [{"sequence": 3, "status": "ERROR", "exit_code": 2}]
 
 
@@ -58,6 +120,9 @@ def test_maf_tools_repair_legacy_import_and_freeze_candidate(tmp_path):
             "@app.get('/api/widgets/')\ndef widgets(): return []  # private source\n"
         )
         blocks = [
+            Content.from_function_call("list", "list_files", arguments={}),
+            Content.from_function_call("read", "read_file", arguments={"path": "app/source.py", "lines": 1}),
+            Content.from_function_call("escape", "read_file", arguments={"path": "../app/source.py"}),
             Content.from_function_call("a", "terminal", arguments={
                 "command": "set -e; ls; test ! -e /var/run/docker.sock; python -c 'print(\"x\" * 40000)'"}),
             Content.from_function_call("denied", "write_target", arguments={
@@ -87,10 +152,16 @@ def test_maf_tools_repair_legacy_import_and_freeze_candidate(tmp_path):
             assert result.record["execution_status"] == "COMPLETED", result.record["termination_reason"]
             assert result.record["artifact_status"] == "PRESENT"
             rows = [json.loads(line) for line in (run.root / "events.jsonl").read_text().splitlines()]
-            assert [r["status"] for r in rows if r["event"] == "maf_native.tool"] == ["OK", "DENIED", "OK", "OK"]
+            assert [r["status"] for r in rows if r["event"] == "maf_native.tool"] == [
+                "OK", "OK", "DENIED", "OK", "DENIED", "OK", "OK"]
             terminal = next(r for r in rows if r.get("operation") == "terminal")
             assert terminal["exit_code"] == 0 and terminal["truncated"] is True
-            assert sum(r["event"] == "maf_native.inference" for r in rows) == 6
+            calls = [r for r in rows if r["event"] == "maf_native.inference"]
+            assert len(calls) == 9 and all(
+                (r["input_tokens"], r["output_tokens"], r["reasoning_tokens"]) == (5, 2, 1) for r in calls)
+            assert calls[0]["finish_reason"] == "tool_calls" and calls[-1]["finish_reason"] == "stop"
+            [first_target] = [r for r in rows if r["event"] == "maf_native.first_target"]
+            assert first_target["operation"] == "edit" and first_target["elapsed_seconds"] > 0
             assert [r["check_code"] for r in rows if r["event"] == "maf_native.verification"] == ["legacy_modules", "passed"]
             [timing] = [r for r in rows if r["event"] == "maf_native.timing"]
             phases = ("inference", "tool", "verification", "workflow", "sandbox_setup", "export", "cleanup", "unattributed")
@@ -99,7 +170,7 @@ def test_maf_tools_repair_legacy_import_and_freeze_candidate(tmp_path):
             assert timing["workflow"] == 0
             assert any(span["attributes"].get("gen_ai.agent.id") == "sanka-maf-native" for span in obs.rows())
             observed = result.record["usage"]
-            assert observed["reported_totals"]["input_tokens"] == 30
+            assert observed["reported_totals"]["input_tokens"] == 45
             assert not observed["coverage_confirmed"] and result.record["estimated_model_usd"] is None
             assert all(options["reasoning"] == {"effort": "medium"} for _, options in clients[0].calls)
             assert "private source" not in repr(rows) + repr(obs.rows())
@@ -107,6 +178,9 @@ def test_maf_tools_repair_legacy_import_and_freeze_candidate(tmp_path):
                            for c in m.contents if c.type == "function_result" and c.call_id == "a"]
             assert tool_result and '"truncated": true' in tool_result[0] and len(tool_result[0]) < 17_000
             assert "README.md" in tool_result[0] and '"exit_code": 0' in tool_result[0]
+            assert any(c.call_id == "read" and "x = 1" in str(c.result)
+                       for messages, _ in clients[0].calls for m in messages for c in m.contents
+                       if c.type == "function_result")
         finally:
             obs.close()
     asyncio.run(exercise())

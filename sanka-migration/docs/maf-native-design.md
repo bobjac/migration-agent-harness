@@ -26,17 +26,21 @@ description: Run and compare the isolated 22A coding agent and 22B workflow.
 
 MAF reasoning and authentication stay on the host. The only model-controlled
 code runs in Notebook 21's network-disabled Docker workspace. There is no
-MAF inference broker. The native MAF function loop gets a shell for exploration,
-search, reading, editing and tests; a convenience writer for root
-`target_*.py`; and the shared development checker. Shell access can change
+MAF inference broker. The native MAF function loop gets bounded list and read
+tools, a shell for search, editing and tests, a writer for root `target_*.py`,
+and the shared development checker. Shell access can change
 source inside the sandbox, but export rejects changed originals, extra files
 and unsafe entries. Source tests and settings remain part of the frozen input.
 
 Both experiments request medium reasoning via Foundry Responses options and
 use the common 900-second generation deadline. The route and tool serialization
 differ from Copilot's Anthropic Messages transport; equal requested effort
-does not prove equal effective reasoning. Each SDK model call shares the
-Notebook 21 request-count and output-token limits. The MAF function loop allows
+does not prove equal effective reasoning. MAF keeps the shared 40-call cap
+but requests at most 8,192 output tokens per response instead of the Copilot
+broker's 48,000. Each MAF call, including SDK retries inside it, gets at most
+120 seconds or the remaining generation budget, whichever is shorter. A
+call timeout ends generation and preserves any exportable work; it does not
+start another agent turn. The MAF function loop allows
 up to 128 function calls per turn instead of the controlled harness's 40
 operations. The ordinary command limit is 60 seconds or the remaining
 generation budget, whichever is shorter. Shell input and returned output
@@ -63,6 +67,31 @@ the recovery time.
 
 ## Interpret the evidence
 
+The original 22A and 22B runs used 871.5 and 867.4 seconds inside model calls,
+respectively, and reported 78,382 and 79,048 output tokens. Per-call input
+grew from 771 to 51,678 and 55,082 tokens, respectively. All observed coding
+tool calls were terminal calls (22A: four errors out of 16; 22B: three out of
+21). The 22A notebook logged a disconnect and retry; the evidence does not
+separate retry time or prove which component logged it. Neither run reached
+verification. Both completed the sandbox export and cleanup without finding
+any target files.
+
+A later 22A attempt had the prompt-only change but still requested 48,000
+tokens per call. It was cancelled after 729.4 seconds (702.9 inside model calls,
+54,174 reported output tokens) with no target files. This is evidence against
+relying on a prompt change alone.
+
+Notebook 17 used the same deployment alias with no explicit effort or output
+ceiling. It passed in 328.602 seconds with 34,794 reported output tokens and
+18 controlled tool attempts: one list, 13 reads and four writes. An offline
+HTTP capture through the pinned Foundry SDK confirmed the old 22A and 22B
+configuration sent `reasoning.effort=medium` and `max_output_tokens=48000`
+on each Responses call. These are wire options, not proof of how Foundry
+translated them for Claude. The larger context and long responses are
+observed. How much came from reasoning, generated shell text, repeated
+diagnosis, provider latency, or retries is unknown. The lower response cap
+and dedicated reads target those costs without changing Docker or acceptance.
+
 The local journal reports exclusive timing slices plus per-turn and per-stage
 durations, including repair turns. Do not add those nested durations to the
 exclusive totals. SDK model-call wall time includes network and SDK overhead;
@@ -76,7 +105,11 @@ setup, without running live generation. `EMPTY` means the export passed audit
 but contained no target files; `NOT_STARTED` means the evaluator did not run.
 Successful sandbox startup, export and cleanup distinguish this from a Docker
 failure. Check inference wall time separately from shell failures. New runs
-record shell exit codes or exception types, but not raw commands or output.
+record shell exit codes or exception types, per-call usage and finish reason when reported,
+and elapsed time to the first nonempty target observed by a coding tool.
+Shell writes are sampled after the command returns; neither measurement
+confirms that the file later passed audit. No raw commands or output are
+recorded.
 
 Count SDK response usage once per call, never also the aggregated agent
 response. Observed tokens are not billing; coverage and costs remain unknown.

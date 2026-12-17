@@ -10,9 +10,12 @@ from azure.identity import AzureCliCredential
 from dotenv import load_dotenv
 
 from .contracts import GATES, read_json, sha, write_once
-from .inference_broker import MAX_TOKENS, REQUESTS
+from .inference_broker import REQUESTS
 from .maf_coding_tools import COMMAND_BYTES, OUTPUT_BYTES
-from .maf_native_agent import EFFORT, MAX_REPAIRS, PROMPT, TOOL_LIMIT, foundry_factory, migrate_maf, verify_sdk
+from .maf_native_agent import (
+    EFFORT, MAF_CALL_SECONDS, MAF_MAX_OUTPUT_TOKENS, MAX_REPAIRS, PROMPT,
+    TOOL_LIMIT, foundry_factory, migrate_maf, verify_sdk,
+)
 from .observability import Observability
 from .runner import prepare_run
 from .sandbox import POLICY_FLAGS, VOLUME_OPTIONS, image_id
@@ -40,7 +43,8 @@ async def live_attempt(root, *, env, task, source, image, identity, patch, archi
                     "sdk": verify_sdk(), "image": image, "docker_flags": list(POLICY_FLAGS),
                     "workspace_limits": VOLUME_OPTIONS, "inference_route": "maf-foundry-responses",
                     "reasoning_effort_requested": EFFORT, "model_call_limit": REQUESTS,
-                    "max_output_tokens": MAX_TOKENS, "function_calls_per_turn": TOOL_LIMIT,
+                    "max_output_tokens": MAF_MAX_OUTPUT_TOKENS, "inference_timeout_seconds": MAF_CALL_SECONDS,
+                    "function_calls_per_turn": TOOL_LIMIT,
                     "terminal_command_bytes": COMMAND_BYTES, "terminal_output_bytes": OUTPUT_BYTES,
                     "development_repair_limit": MAX_REPAIRS, "cloud_traces": cloud,
                     "live_checkpointing": False, "coding_prompt_digest": sha(PROMPT.encode("utf-8")),
@@ -140,6 +144,20 @@ def generation_diagnostics(evidence):
         encoding="utf-8").splitlines()]
     model = [row for row in events if row["event"] == "maf_native.inference"]
     tools = [row for row in events if row["event"] == "maf_native.tool"]
+    ledger_path = evidence / "usage.jsonl"
+    ledger = {}
+    if ledger_path.is_file():
+        for line in ledger_path.read_text(encoding="utf-8").splitlines():
+            observation = json.loads(line)
+            ledger[observation["observation_id"]] = observation
+    calls = []
+    for index, row in enumerate(model, 1):
+        call = row.get("call_number", index)
+        observation = ledger.get(f"maf-call-{call}", {})
+        calls.append({"call_number": call, "seconds": row["seconds"], "status": row["status"],
+                      "finish_reason": row.get("finish_reason"),
+                      **{key: row.get(key, observation.get(key))
+                         for key in ("input_tokens", "output_tokens", "reasoning_tokens")}})
     sandbox_events = {"maf_native.sandbox_setup", "maf_native.export", "maf_native.cleanup"}
     return {
         "execution": record["execution_status"],
@@ -152,6 +170,9 @@ def generation_diagnostics(evidence):
         "observed_model_calls": len(model),
         "longest_model_call_seconds": round(max((row["seconds"] for row in model), default=0), 3) if model else None,
         "observed_tool_calls": len(tools),
+        "first_target_observed_seconds": next((row["elapsed_seconds"] for row in events
+                                              if row["event"] == "maf_native.first_target"), None),
+        "model_calls": calls,
         "tool_failures": [{key: row[key] for key in ("sequence", "status", "exit_code", "error_type") if key in row}
                           for row in tools if row["status"] != "OK"],
         "verification_runs": sum(row["event"] == "maf_native.verification" for row in events),
