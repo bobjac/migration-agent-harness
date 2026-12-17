@@ -151,6 +151,16 @@ class Observability:
         for key in ('preflight_seconds','transport_seconds','evaluation_seconds','postflight_seconds','total_evaluation_attempt_seconds'):
             v=(record.get('timings') or {}).get(key)
             if number(v) is not None: span.set_attribute('migration.timing.'+key,v)
+    def native_tool_starter(self):
+        """Bind the parent before the SDK dispatches events from its own context."""
+        from opentelemetry.context import get_current
+        parent=get_current()
+        data={k:v for k,v in self._context.get().items() if k!='gen_ai.operation.name'}
+        def start(name):
+            return self.tracer.start_span('migration.tool', context=parent,
+                                          attributes={**data, 'migration.operation':operation(name)})
+        return start
+
     def journal(self, span, path):
         """Attach recorded events, not fabricated model spans or durations."""
         path=Path(path)
@@ -166,7 +176,9 @@ class Observability:
                                  'tool.attempt','artifact.native_handoff','copilot.sandbox_started',
                                  'copilot.sandbox_stopped','copilot.tool_started','copilot.tool_finished',
                                  'copilot.permission','copilot.session_error','copilot.provider_request','copilot.provider_response',
-                                 'copilot.provider_usage','copilot.broker_rejected','copilot.native_counts'): continue
+                                 'copilot.provider_usage','copilot.broker_rejected','copilot.native_counts',
+                                 'copilot.tool_incomplete','copilot.development_started',
+                                 'copilot.development_finished','copilot.development_repair'): continue
                 data=attrs(migration__stage=stage(r.get('stage')) if 'stage' in r else None,
                     migration__operation=operation(r.get('operation')) if 'operation' in r else None,
                     migration__status=status(r.get('status')) if 'status' in r else None,
@@ -177,6 +189,13 @@ class Observability:
                     data.update(attrs(migration__http_status=number(r.get('status_code'))))
                 if event == 'copilot.provider_request':
                     data.update(attrs(migration__request_number=number(r.get('request_number'))))
+                if event == 'copilot.development_repair':
+                    data.update(attrs(migration__repair_attempt=number(r.get('attempt'))))
+                if event == 'copilot.development_finished':
+                    from .development import CHECK_CODES
+                    code = r.get('check_code')
+                    if isinstance(code,str) and code in CHECK_CODES | {'infrastructure'}:
+                        data['migration.check_code'] = code
                 if event == 'copilot.provider_usage':
                     data.update(safe_usage({'input_tokens':r.get('input_tokens'),
                         'output_tokens':r.get('output_tokens'), 'cache_read_tokens':r.get('cache_read_input_tokens'),

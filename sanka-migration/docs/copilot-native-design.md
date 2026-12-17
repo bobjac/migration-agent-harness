@@ -64,6 +64,23 @@ An independent evaluation infrastructure error must not trigger a new generation
 Inspect the existing evidence and retry the same candidate digest using Notebook
 20's evaluator retry pattern once any stale evaluator writers have stopped.
 
+## Mandatory development verification
+
+Before normal completion, `verify_development` runs the original source
+regressions, migrates a temporary SQLite database under `/tmp`, and starts
+`target_app:app` in a fresh Python process. It exercises the public source's
+`GET /api/widgets/` route and checks for prohibited serving modules during
+startup and request handling. Keep the original Django settings and tests
+unchanged. Using the Django ORM is allowed; loading DRF indirectly through
+the source settings is not.
+
+The verifier is independent of the coding agent framework. Notebook 21 sends
+only a fixed development outcome back to the same session and allows at most
+two repairs within the existing deadline and broker budget. A development
+failure does not invalidate a safe frozen artifact or replace independent
+acceptance. The journal and traces record development outcomes and timing,
+repair counts, and observed SDK tool spans, not command text or test output.
+
 ## Interpret results
 
 The mock exercises transport and scripting, not migration reasoning, paid Foundry

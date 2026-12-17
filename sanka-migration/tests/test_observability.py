@@ -69,13 +69,19 @@ def test_native_journal_keeps_usage_and_counts_separate_from_content(obs, tmp_pa
         {'event': 'copilot.provider_usage', 'input_tokens': 8, 'cache_creation_input_tokens': 3,
          'stream_complete': False, 'response': 'private response'},
         {'event': 'copilot.native_counts', 'terminal': 1, 'user_path': 'private path'},
+        {'event': 'copilot.development_finished', 'check_code': 'legacy_modules',
+         'status': 'ERROR', 'seconds': 2, 'output': 'private source'},
+        {'event': 'copilot.development_repair', 'attempt': 1, 'prompt': 'private prompt'},
     ]
     p.write_text('\n'.join(map(json.dumps, rows)), encoding='utf-8')
     with obs.root(run_id='run-native', task_id='drf-fastapi-001', architecture='copilot-native') as span:
-        assert obs.journal(span, p) == 3
+        assert obs.journal(span, p) == 5
     result = obs.spans()[0]
     assert result.attributes['gen_ai.agent.id'] == 'sanka-copilot-native'
     assert result.events[1].attributes['migration.reported.cache_write_tokens'] == 3
     assert result.events[1].attributes['migration.stream_complete'] is False
     assert result.events[2].attributes['migration.native_count.terminal'] == 1
+    assert result.events[3].attributes['migration.check_code'] == 'legacy_modules'
+    assert result.events[3].attributes['migration.duration_seconds'] == 2
+    assert result.events[4].attributes['migration.repair_attempt'] == 1
     assert 'private' not in repr([event.attributes for event in result.events])

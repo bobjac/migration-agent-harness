@@ -35,7 +35,7 @@ def _docker() -> str:
     return docker
 
 
-def _run(docker: str, *args: str, data: bytes | None = None, timeout: int = 20) -> bytes:
+def _run(docker: str, *args: str, data: bytes | None = None, timeout: float = 20) -> bytes:
     result = subprocess.run([docker, *args], input=data, capture_output=True, timeout=timeout, check=False)
     if result.returncode:
         # Docker stderr can contain untrusted workspace metadata.
@@ -140,8 +140,8 @@ class DockerWorkspace:
             self.__exit__()
             raise
 
-    def exec(self, *args: str, data: bytes | None = None) -> bytes:
-        return _run(self.docker, "exec", "-i", self.worker, *args, data=data)
+    def exec(self, *args: str, data: bytes | None = None, timeout: float = 20) -> bytes:
+        return _run(self.docker, "exec", "-i", self.worker, *args, data=data, timeout=timeout)
 
     def stop_and_export(self, policy: RunPolicy) -> dict[str, bytes]:
         if not self.staged:

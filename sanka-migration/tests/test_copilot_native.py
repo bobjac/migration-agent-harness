@@ -12,11 +12,14 @@ from sanka_harness import copilot_native
 from sanka_harness.contracts import RunPolicy
 from sanka_harness.copilot_native import (
     NativeEvents,
+    _verified_turns,
     migrate_native,
     permission_handler,
     run_session,
 )
+from sanka_harness.development import verify_development
 from sanka_harness.inference_broker import InferenceBroker
+from sanka_harness.observability import Observability
 from sanka_harness.runner import run_generation
 from sanka_harness.sandbox import DockerWorkspace, _run, image_id
 from test_foundation import prepare
@@ -38,6 +41,74 @@ def test_permissions_are_scoped_and_do_not_record_paths():
         invocation), PermissionDecisionReject)
     assert "private" not in repr(rows) and "workspace" not in repr(rows)
     assert [fields["status"] for _, fields in rows] == ["OK", "DENIED", "DENIED", "DENIED"]
+
+
+@pytest.mark.parametrize(("results", "status", "repairs"), [
+    (["legacy_modules", "passed"], "COMPLETED", 1),
+    (["legacy_modules"] * 3, "LIMIT_REACHED", 2),
+    (["check_timeout"], "TIMEOUT", 0),
+    (["database_setup"], "ERROR", 0),
+])
+def test_development_gate_controls_completion(results, status, repairs):
+    sent, rows = [], []
+    checks = iter(results)
+
+    async def send(prompt):
+        sent.append(prompt)
+
+    outcome = asyncio.run(_verified_turns(send, "Migrate", lambda: next(checks),
+        lambda event, **fields: rows.append((event, fields))))
+    assert outcome.execution_status == status
+    assert len(sent) == repairs + 1
+    assert all("indirectly via Django settings" in prompt for prompt in sent[1:])
+    assert [fields["attempt"] for event, fields in rows
+            if event == "copilot.development_repair"] == list(range(1, repairs + 1))
+
+
+@pytest.mark.skipif(os.environ.get("SANKA_NB21_DOCKER_TESTS") != "1", reason="requires coding image")
+def test_development_detects_django_and_request_imports_without_contaminating_clean_target():
+    source = {
+        "manage.py": b"""
+import os
+import sqlite3
+import sys
+if sys.argv[1] == 'test':
+    import rest_framework
+else:
+    with sqlite3.connect(os.environ['BENCH_DB_PATH']) as db:
+        db.execute('create table widgets (id integer)')
+""",
+        "fixture_settings.py": b"SECRET_KEY = 'test'\nINSTALLED_APPS = ['rest_framework']\n",
+    }
+    clean = """
+import os
+import sqlite3
+from fastapi import FastAPI
+app = FastAPI()
+
+@app.get('/api/widgets/')
+def list_widgets():
+    with sqlite3.connect(os.environ['BENCH_DB_PATH']) as db:
+        return db.execute('select id from widgets').fetchall()
+"""
+    boot_import = """
+import os
+import django
+os.environ['DJANGO_SETTINGS_MODULE'] = 'fixture_settings'
+django.setup()
+"""
+    with DockerWorkspace(image_id(), source) as workspace:
+        for target, expected in (
+            (boot_import + clean, "legacy_modules"),
+            (clean.replace("    with sqlite3", "    import rest_framework\n    with sqlite3"), "legacy_modules"),
+            (clean.replace("/api/widgets/", "/wrong-route/"), "development_route"),
+            (clean, "passed"),
+        ):
+            workspace.exec("python", "-c",
+                           "import sys; from pathlib import Path; Path('target_app.py').write_text(sys.argv[1])",
+                           target)
+            assert verify_development(workspace.exec, timeout=20) == expected
+        assert workspace.stop_and_export(RunPolicy()) == {**source, "target_app.py": clean.encode()}
 
 
 def sse(model, block, index):
@@ -92,19 +163,33 @@ def test_real_runtime_mock_trajectory():
             rows.append((event, fields))
 
         source = {"fixture.txt": b"private-fixture\n"}
-        events = NativeEvents(emit, lambda _: None, MODEL)
-        async with httpx.AsyncClient(transport=httpx.MockTransport(respond), trust_env=False) as http:
-            broker = InferenceBroker(http, project_endpoint=ENDPOINT, model=MODEL, get_token=mock_token,
-                                     deadline=time.monotonic() + 40, emit=emit)
-            with DockerWorkspace(image_id(), source) as workspace:
-                workspace.exec("python", "-c", "from pathlib import Path; Path('/tmp/outside-fixture.txt').write_text('must-not-read')")
-                await run_session(workspace, broker, events, "Run the fixture qualification.", timeout=30)
-                assert workspace.exec("cat", "/tmp/nb21-shell-ok") == b"checked"
-                exported = workspace.stop_and_export(RunPolicy())
+        obs = Observability()
+        try:
+            events = NativeEvents(emit, lambda _: None, MODEL, obs)
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond), trust_env=False) as http:
+                broker = InferenceBroker(http, project_endpoint=ENDPOINT, model=MODEL, get_token=mock_token,
+                                         deadline=time.monotonic() + 40, emit=emit)
+                with obs.root(run_id="mock", task_id="drf-fastapi-001", architecture="copilot-native"):
+                    with DockerWorkspace(image_id(), source) as workspace:
+                        workspace.exec("python", "-c", "from pathlib import Path; Path('/tmp/outside-fixture.txt').write_text('must-not-read')")
+                        checks = iter(["legacy_modules", "passed"])
+                        outcome = await run_session(workspace, broker, events, "Run the fixture qualification.",
+                                                    timeout=30, check=lambda: next(checks))
+                        assert outcome.execution_status == "COMPLETED"
+                        assert workspace.exec("cat", "/tmp/nb21-shell-ok") == b"checked"
+                        exported = workspace.stop_and_export(RunPolicy())
+            traces = obs.rows()
+            tools = [row for row in traces if row["name"] == "migration.tool"]
+            assert len(tools) == len(commands)
+            assert all(row["parent_id"] == traces[-1]["span_id"] for row in tools)
+            assert "Check syntax" not in repr(traces) and "private-fixture" not in repr(traces)
+        finally:
+            obs.close()
 
         assert exported["target_app.py"] == b"app = 1\n"
         assert events.counts == {"search": 1, "read": 2, "edit": 2, "terminal": 1}
-        assert len(calls) == 7
+        assert len(calls) == 8
+        assert "indirectly via Django settings" in repr(calls[-1]["messages"])
         assert "private-fixture" in repr(calls)
         assert "private-fixture" not in repr(rows) and "Check syntax" not in repr(rows)
         assert "must-not-read" not in repr(calls)
