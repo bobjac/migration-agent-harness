@@ -15,6 +15,7 @@ from .contracts import GATES, new_id
 
 AGENTS = {'maf':'sanka-maf', 'copilot':'sanka-copilot', 'hybrid':'sanka-hybrid',
           'copilot-native':'sanka-copilot-native', 'maf-native':'sanka-maf-native',
+          'maf-native-agent':'sanka-maf-native', 'maf-native-workflow':'sanka-maf-native',
           'hybrid-native':'sanka-hybrid-native', 'smoke':'sanka-observability-smoke'}
 KINDS = {'live','synthetic','historical','regrade'}
 STAGES = {'plan','execute','review','revise','setup','validate','repair','freeze','prepare'}
@@ -178,9 +179,12 @@ class Observability:
                                  'copilot.permission','copilot.session_error','copilot.provider_request','copilot.provider_response',
                                  'copilot.provider_usage','copilot.broker_rejected','copilot.native_counts',
                                  'copilot.tool_incomplete','copilot.development_started',
-                                 'copilot.development_finished','copilot.development_repair'): continue
-                data=attrs(migration__stage=stage(r.get('stage')) if 'stage' in r else None,
-                    migration__operation=operation(r.get('operation')) if 'operation' in r else None,
+                                 'copilot.development_finished','copilot.development_repair',
+                                 'maf_native.tool','maf_native.inference','maf_native.turn','maf_native.verification',
+                                 'maf_native.repair','maf_native.workflow','maf_native.sandbox_setup',
+                                 'maf_native.export','maf_native.cleanup','maf_native.timing'): continue
+                data=attrs(migration__stage=stage(r['stage']) if r.get('stage') else None,
+                    migration__operation=operation(r['operation']) if r.get('operation') else None,
                     migration__status=status(r.get('status')) if 'status' in r else None,
                     migration__elapsed_seconds=number(r.get('elapsed_seconds')),
                     migration__duration_seconds=number(r.get('seconds')),
@@ -189,13 +193,17 @@ class Observability:
                     data.update(attrs(migration__http_status=number(r.get('status_code'))))
                 if event == 'copilot.provider_request':
                     data.update(attrs(migration__request_number=number(r.get('request_number'))))
-                if event == 'copilot.development_repair':
+                if event in ('copilot.development_repair','maf_native.repair'):
                     data.update(attrs(migration__repair_attempt=number(r.get('attempt'))))
-                if event == 'copilot.development_finished':
+                if event in ('copilot.development_finished','maf_native.verification'):
                     from .development import CHECK_CODES
                     code = r.get('check_code')
                     if isinstance(code,str) and code in CHECK_CODES | {'infrastructure'}:
                         data['migration.check_code'] = code
+                if event == 'maf_native.timing':
+                    for phase in ('verification','tool','inference','sandbox_setup','export','cleanup','workflow','unattributed'):
+                        if number(r.get(phase)) is not None:
+                            data['migration.timing.'+phase] = r[phase]
                 if event == 'copilot.provider_usage':
                     data.update(safe_usage({'input_tokens':r.get('input_tokens'),
                         'output_tokens':r.get('output_tokens'), 'cache_read_tokens':r.get('cache_read_input_tokens'),
