@@ -1,0 +1,35 @@
+// Azure Monitor Logs: workspace-based Application Insights schema.
+// Run each query independently. For resource-scoped classic schema use
+// requests/dependencies/customDimensions and operation_Id instead.
+// Query 1: exact trajectory by run ID (replace placeholder from notebook).
+union AppRequests, AppDependencies
+| extend run_id=tostring(Properties['migration.run_id']), kind=tostring(Properties['migration.trace_kind'])
+| where run_id == 'REPLACE_WITH_RUN_ID'
+| project TimeGenerated, Name, DurationMs, OperationId, ParentId, run_id, kind, Properties
+| order by TimeGenerated asc
+
+// Query 2: independent Sanka results, including real regrades. Never count
+// evaluation attempts as distinct generation attempts.
+union AppRequests, AppDependencies
+| where Name == 'migration.evaluate'
+| extend run_id=tostring(Properties['migration.run_id']), eval_id=tostring(Properties['migration.evaluation_id']), architecture=tostring(Properties['migration.architecture']), kind=tostring(Properties['migration.trace_kind']), acceptance=tostring(Properties['migration.acceptance'])
+| where isnotempty(eval_id)
+| summarize arg_max(TimeGenerated, *) by eval_id
+| project TimeGenerated, run_id, eval_id, architecture, kind, acceptance, DurationMs, source_qualified=tostring(Properties['migration.gate.source_qualified']), regression_tests=tostring(Properties['migration.gate.regression_tests']), target_boot=tostring(Properties['migration.gate.target_boot']), native_target=tostring(Properties['migration.gate.native_target']), behavior_parity=tostring(Properties['migration.gate.behavior_parity']), database_parity=tostring(Properties['migration.gate.database_parity']), side_effect_parity=tostring(Properties['migration.gate.side_effect_parity']), deterministic=tostring(Properties['migration.gate.deterministic'])
+| order by TimeGenerated desc
+
+// Query 3: LIVE generation latency only. Excludes historical, smoke, regrades.
+// This is an exploratory dashboard, not the authoritative cohort ledger.
+union AppRequests, AppDependencies
+| where Name startswith 'invoke_agent' and tostring(Properties['migration.trace_kind']) == 'live'
+| extend run_id=tostring(Properties['migration.run_id']), architecture=tostring(Properties['migration.architecture']), task_id=tostring(Properties['migration.task_id']), execution=tostring(Properties['migration.execution_status']), agent_s=todouble(Properties['migration.agent_seconds'])
+| where isnotempty(run_id)
+| summarize arg_max(TimeGenerated, *) by run_id
+| summarize observed_runs=count(), completed=countif(execution=='COMPLETED'), timeouts=countif(execution=='TIMEOUT'), median_agent_s=percentile(agent_s,50), p95_agent_s=percentile(agent_s,95) by architecture, task_id
+
+// Query 4: trace events exported as logs, when exporter supports mapping them.
+// Replace trace ID (OperationId) from notebook; inspect schema if empty.
+AppTraces
+| where OperationId == 'REPLACE_WITH_TRACE_ID'
+| project TimeGenerated, Message, Properties, OperationId, ParentId
+| order by TimeGenerated asc
