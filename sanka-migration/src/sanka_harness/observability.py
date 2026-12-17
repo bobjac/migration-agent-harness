@@ -162,13 +162,31 @@ class Observability:
                 except ValueError: continue
                 if not isinstance(r,dict): continue
                 event=r.get('event')
-                if event not in ('generation.started','generation.stopped','stage.started','stage.finished','tool.attempt','artifact.native_handoff'): continue
+                if event not in ('generation.started','generation.stopped','stage.started','stage.finished',
+                                 'tool.attempt','artifact.native_handoff','copilot.sandbox_started',
+                                 'copilot.sandbox_stopped','copilot.tool_started','copilot.tool_finished',
+                                 'copilot.permission','copilot.session_error','copilot.provider_request','copilot.provider_response',
+                                 'copilot.provider_usage','copilot.broker_rejected','copilot.native_counts'): continue
                 data=attrs(migration__stage=stage(r.get('stage')) if 'stage' in r else None,
                     migration__operation=operation(r.get('operation')) if 'operation' in r else None,
                     migration__status=status(r.get('status')) if 'status' in r else None,
                     migration__elapsed_seconds=number(r.get('elapsed_seconds')),
                     migration__duration_seconds=number(r.get('seconds')),
                     migration__sequence=number(r.get('sequence')))
+                if event in ('copilot.provider_response','copilot.broker_rejected'):
+                    data.update(attrs(migration__http_status=number(r.get('status_code'))))
+                if event == 'copilot.provider_request':
+                    data.update(attrs(migration__request_number=number(r.get('request_number'))))
+                if event == 'copilot.provider_usage':
+                    data.update(safe_usage({'input_tokens':r.get('input_tokens'),
+                        'output_tokens':r.get('output_tokens'), 'cache_read_tokens':r.get('cache_read_input_tokens'),
+                        'cache_write_tokens':r.get('cache_creation_input_tokens')}))
+                    if type(r.get('stream_complete')) is bool:
+                        data['migration.stream_complete'] = r['stream_complete']
+                if event == 'copilot.native_counts':
+                    for op in OPERATIONS:
+                        if number(r.get(op)) is not None:
+                            data['migration.native_count.'+op] = r[op]
                 ts=utc_ns(r.get('recorded_utc'))
                 span.add_event(event,attributes=data,timestamp=ts)
                 count+=1

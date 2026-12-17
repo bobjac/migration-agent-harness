@@ -51,10 +51,14 @@ class RunContext:
             overlay = audit_workspace(exported_workspace, self.tools.source, self.policy)
             self._external_overlay = overlay
         except Exception:
-            self._native_handoff_failed = True
-            self.tools.seal()
+            self.reject_native_workspace()
             raise
         self.recorder.event('artifact.native_handoff', target_files=sorted(overlay), bytes=sum(map(len, overlay.values())))
+
+    def reject_native_workspace(self):
+        """Prevent an unsafe or failed export from looking like an empty candidate."""
+        self._native_handoff_failed = True
+        self.tools.seal()
 
     @property
     def remaining_seconds(self):
